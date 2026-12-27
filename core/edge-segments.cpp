@@ -238,21 +238,26 @@ SignedDistance QuadraticSegment::signedDistance(Point2 origin, double &param) co
 
 SignedDistance CubicSegment::signedDistance(Point2 origin, double &param) const {
     Vector2 qa = p[0]-origin;
+    Vector2 qb = p[3]-origin;
+    double aDistance = qa.length(), bDistance = qb.length();
+    bool nearerB = bDistance < aDistance;
+    Vector2 epDir = direction(nearerB ? 1 : 0);
+    Vector2 qEnd = nearerB ? qb : qa;
+    double minDistance = nonZeroSign(crossProduct(epDir, qEnd))*(nearerB ? bDistance : aDistance);
+    param = (nearerB ? dotProduct(epDir-qb, epDir) : -dotProduct(qa, epDir))/dotProduct(epDir, epDir);
+
+    // The curve lies in the convex hull of its control points. If all three
+    // other points lie beyond the line through the nearer endpoint normal
+    // to qEnd, the endpoint is already the global minimum.
+    const Point2 &end = p[nearerB ? 3 : 0];
+    if (dotProduct(qEnd, p[1]-end) > 0 && dotProduct(qEnd, p[2]-end) > 0 && dotProduct(qEnd, p[nearerB ? 0 : 3]-end) > 0) {
+        double alignment = param >= 0 && param <= 1 ? 0 : fabs(dotProduct(epDir.normalize(), qEnd.normalize()));
+        return SignedDistance(minDistance, alignment);
+    }
+
     Vector2 ab = p[1]-p[0];
     Vector2 br = p[2]-p[1]-ab;
     Vector2 as = (p[3]-p[2])-(p[2]-p[1])-br;
-
-    Vector2 epDir = direction(0);
-    double minDistance = nonZeroSign(crossProduct(epDir, qa))*qa.length(); // distance from A
-    param = -dotProduct(qa, epDir)/dotProduct(epDir, epDir);
-    {
-        double distance = (p[3]-origin).length(); // distance from B
-        if (distance < fabs(minDistance)) {
-            epDir = direction(1);
-            minDistance = nonZeroSign(crossProduct(epDir, p[3]-origin))*distance;
-            param = dotProduct(epDir-(p[3]-origin), epDir)/dotProduct(epDir, epDir);
-        }
-    }
     // Iterative minimum distance search
     for (int i = 0; i <= MSDFGEN_CUBIC_SEARCH_STARTS; ++i) {
         double t = 1./MSDFGEN_CUBIC_SEARCH_STARTS*i;
@@ -356,6 +361,10 @@ static double evaluateCubic(double t, double a, double b, double c, double d) {
 }
 
 int CubicSegment::scanlineIntersections(double x[3], int dy[3], double y) const {
+    // Strict comparisons leave the existing endpoint and tangent rules intact.
+    if ((y < p[0].y && y < p[1].y && y < p[2].y && y < p[3].y) ||
+        (y > p[0].y && y > p[1].y && y > p[2].y && y > p[3].y))
+        return 0;
     int total = 0;
     int nextDY = y >= p[0].y ? 1 : -1;
     Vector2 ab = p[1]-p[0];

@@ -113,7 +113,7 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
     int count = 0;
     for (int index = 0; index < (int) contours.size(); ++index) {
         const ContourInfo &info = contours[index];
-        double distance = resolveDistance(edgeSelectors[index].distance());
+        double distance = resolveDistance(info.distance);
         bool leavingStroke = info.winding == direction && info.contributes(p, distance);
         bool enteringCounter = info.winding == -direction && direction*distance > 0 && !info.contains(p);
         if (leavingStroke || enteringCounter)
@@ -121,7 +121,7 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
     }
     const int rank = std::abs(winding)-1;
     std::nth_element(crossingDistances.begin(), crossingDistances.begin()+rank, crossingDistances.begin()+count);
-    return edgeSelectors[crossingDistances[rank].second].distance();
+    return contours[crossingDistances[rank].second].distance;
 }
 
 template <class EdgeSelector>
@@ -138,9 +138,11 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
     int innerCount = 0, outerCount = 0;
     for (int i = 0; i < contourCount; ++i) {
         shapeEdgeSelector.merge(edgeSelectors[i]);
-        double d = resolveDistance(edgeSelectors[i].distance());
         const ContourInfo &info = contours[i];
-        if (!info.contributes(p, d))
+        // The winding and boundary passes below query the same point. Resolve
+        // each contour's nearest edges only once, including endpoint projections.
+        info.distance = edgeSelectors[i].distance();
+        if (!info.contributes(p, resolveDistance(info.distance)))
             continue;
         if (info.winding > 0) {
             innerEdgeSelector.merge(edgeSelectors[i]);
@@ -152,6 +154,8 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
     }
 
     DistanceType shapeDistance = shapeEdgeSelector.distance();
+    if (!innerCount && !outerCount)
+        return shapeDistance;
     if (!crossingDistances.empty() && innerCount != outerCount && (innerCount > 1 || outerCount > 1)) {
         DistanceType boundary = distanceToZeroWinding(innerCount-outerCount);
         return resolveDistance(boundary) == resolveDistance(shapeDistance) ? shapeDistance : boundary;
@@ -169,7 +173,7 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
         winding = 1;
         for (int i = 0; i < contourCount; ++i)
             if (contours[i].winding > 0) {
-                DistanceType contourDistance = edgeSelectors[i].distance();
+                const DistanceType &contourDistance = contours[i].distance;
                 double d = resolveDistance(contourDistance);
                 if (fabs(d) < fabs(outerScalarDistance) && d > resolveDistance(distance) && contours[i].contains(p))
                     distance = contourDistance;
@@ -179,7 +183,7 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
         winding = -1;
         for (int i = 0; i < contourCount; ++i)
             if (contours[i].winding < 0) {
-                DistanceType contourDistance = edgeSelectors[i].distance();
+                const DistanceType &contourDistance = contours[i].distance;
                 double d = resolveDistance(contourDistance);
                 if (fabs(d) < fabs(innerScalarDistance) && d < resolveDistance(distance) && contours[i].contains(p))
                     distance = contourDistance;
@@ -189,7 +193,7 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
 
     for (int i = 0; i < contourCount; ++i)
         if (contours[i].winding != winding) {
-            DistanceType contourDistance = edgeSelectors[i].distance();
+            const DistanceType &contourDistance = contours[i].distance;
             if (resolveDistance(contourDistance)*resolveDistance(distance) >= 0 && fabs(resolveDistance(contourDistance)) < fabs(resolveDistance(distance)))
                 distance = contourDistance;
         }

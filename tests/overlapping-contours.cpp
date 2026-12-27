@@ -33,6 +33,69 @@ static bool check(const Shape &shape, Point2 p, double expected) {
     return false;
 }
 
+static bool checkCurvedContours() {
+    // Outside the control hull the endpoint also determines the alignment
+    // used to break ties with its neighbor. Check both ends and the interior.
+    CubicSegment curve(Point2(0, 0), Point2(2, 0), Point2(4, 2), Point2(4, 4));
+    double param;
+    SignedDistance a = curve.signedDistance(Point2(-3, 1), param);
+    if (param != -1.5 || fabs(a.distance+sqrt(10.)) > 1e-12 || fabs(a.dot-3/sqrt(10.)) > 1e-12)
+        return false;
+    SignedDistance b = curve.signedDistance(Point2(3, 7), param);
+    if (param != 2.5 || fabs(b.distance+sqrt(10.)) > 1e-12 || fabs(b.dot-3/sqrt(10.)) > 1e-12)
+        return false;
+    if (fabs(curve.signedDistance(curve.point(.5), param).distance) > 1e-12 || fabs(param-.5) > 1e-12)
+        return false;
+
+    Shape shape;
+    Contour &c = shape.addContour();
+    c.addEdge(EdgeHolder(curve.clone()));
+    c.addEdge(EdgeHolder(Point2(4, 4), Point2(2, 5), Point2(0, 4)));
+    c.addEdge(EdgeHolder(Point2(0, 4), Point2(0, 0)));
+    rectangle(shape, 2, 2, 6, 3);
+    edgeColoringSimple(shape, 3.);
+    typedef ShapeDistanceFinder<OverlappingContourCombiner<MultiAndTrueDistanceSelector> > Finder;
+    Finder finder(shape);
+    // Compare every channel with independent queries as the cache moves
+    // across corners, scanline endpoints and the overlap in both directions.
+    for (int y = -2; y <= 12; ++y)
+        for (int x = -2; x <= 14; ++x) {
+            Point2 p(.5*(y%2 ? 12-x : x), .5*y);
+            MultiAndTrueDistance actual = finder.distance(p);
+            MultiAndTrueDistance expected = Finder::oneShotDistance(shape, p);
+            if (actual.r != expected.r || actual.g != expected.g || actual.b != expected.b || actual.a != expected.a) {
+                fprintf(stderr, "Cached distance mismatch at (%g, %g)\n", p.x, p.y);
+                return false;
+            }
+        }
+    return true;
+}
+
+static bool checkSignCorrection() {
+    Shape shape;
+    rectangle(shape, 0, 0, 3, 8);
+    rectangle(shape, 1, 0, 4, 8);
+    Bitmap<float, 3> field(4, 8, Y_DOWNWARD);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 4; ++x) {
+            float *pixel = field(x, y);
+            pixel[0] = .125f;
+            pixel[1] = .25f;
+            pixel[2] = .875f;
+        }
+    // Only one row has an ambiguous sign. Its four neighbors must all be
+    // classified before the second pass decides whether to invert it.
+    field(2, 1)[1] = .5f;
+    distanceSignCorrection(field, shape, Projection(), FILL_NONZERO);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 4; ++x) {
+            const float *pixel = field(x, y);
+            if (pixel[0] != .875f || pixel[1] != (x == 2 && y == 1 ? .5f : .75f) || pixel[2] != .125f)
+                return false;
+        }
+    return true;
+}
+
 int main() {
     // A small loop at the join reverses the local sign far above the join.
     // The separate stroke lies inside the first contour's bounding box.
@@ -45,7 +108,13 @@ int main() {
     rectangle(shape, 0, 3, 4, 4.0625);
     shape.normalize();
     edgeColoringSimple(shape, 3.);
-    bool passed = true;
+    bool passed = checkCurvedContours();
+    if (!passed)
+        fprintf(stderr, "Curved contour distance check failed\n");
+    if (!checkSignCorrection()) {
+        fprintf(stderr, "Sign correction failed\n");
+        passed = false;
+    }
     for (int winding = -1; winding <= 1; winding += 2) {
         passed &= check(shape, Point2(1.5, 4), winding*.0625);
         passed &= check(shape, Point2(1.5, 4.125), -winding*.0625);

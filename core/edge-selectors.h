@@ -47,7 +47,14 @@ public:
         double aDomainDistance, bDomainDistance;
         double aPerpendicularDistance, bPerpendicularDistance;
 
+        // Fixed for the lifetime of a distance finder, including the two
+        // bisectors shared with the adjacent edges of the contour.
+        Point2 a, b;
+        Vector2 aDir, bDir, aBisector, bBisector;
+        bool initialized;
+
         EdgeCache();
+        void init(const EdgeSegment *prevEdge, const EdgeSegment *edge, const EdgeSegment *nextEdge);
     };
 
     static bool getPerpendicularDistance(double &distance, const Vector2 &ep, const Vector2 &edgeDir);
@@ -62,6 +69,11 @@ public:
     SignedDistance trueDistance() const;
 
 private:
+    friend class MultiDistanceSelector;
+    bool isEdgeRelevant(const EdgeCache &cache, double delta) const;
+    double nearEdgeDistance(const Point2 &p) const;
+    double selectDistance(double edgeDistance) const;
+
     SignedDistance minTrueDistance;
     double minNegativePerpendicularDistance;
     double minPositivePerpendicularDistance;

@@ -37,7 +37,17 @@ TrueDistanceSelector::DistanceType TrueDistanceSelector::distance() const {
     return minDistance.distance;
 }
 
-PerpendicularDistanceSelectorBase::EdgeCache::EdgeCache() : absDistance(0), aDomainDistance(0), bDomainDistance(0), aPerpendicularDistance(0), bPerpendicularDistance(0) { }
+PerpendicularDistanceSelectorBase::EdgeCache::EdgeCache() : absDistance(0), aDomainDistance(0), bDomainDistance(0), aPerpendicularDistance(0), bPerpendicularDistance(0), initialized(false) { }
+
+void PerpendicularDistanceSelectorBase::EdgeCache::init(const EdgeSegment *prevEdge, const EdgeSegment *edge, const EdgeSegment *nextEdge) {
+    a = edge->point(0);
+    b = edge->point(1);
+    aDir = edge->direction(0).normalize(true);
+    bDir = edge->direction(1).normalize(true);
+    aBisector = (prevEdge->direction(1).normalize(true)+aDir).normalize(true);
+    bBisector = (bDir+nextEdge->direction(0).normalize(true)).normalize(true);
+    initialized = true;
+}
 
 bool PerpendicularDistanceSelectorBase::getPerpendicularDistance(double &distance, const Vector2 &ep, const Vector2 &edgeDir) {
     double ts = dotProduct(ep, edgeDir);
@@ -62,7 +72,10 @@ void PerpendicularDistanceSelectorBase::reset(double delta) {
 }
 
 bool PerpendicularDistanceSelectorBase::isEdgeRelevant(const EdgeCache &cache, const EdgeSegment *, const Point2 &p) const {
-    double delta = DISTANCE_DELTA_FACTOR*(p-cache.point).length();
+    return isEdgeRelevant(cache, DISTANCE_DELTA_FACTOR*(p-cache.point).length());
+}
+
+bool PerpendicularDistanceSelectorBase::isEdgeRelevant(const EdgeCache &cache, double delta) const {
     return (
         cache.absDistance-delta <= fabs(minTrueDistance.distance) ||
         fabs(cache.aDomainDistance) < delta ||
@@ -105,15 +118,20 @@ void PerpendicularDistanceSelectorBase::merge(const PerpendicularDistanceSelecto
         minPositivePerpendicularDistance = other.minPositivePerpendicularDistance;
 }
 
-double PerpendicularDistanceSelectorBase::computeDistance(const Point2 &p) const {
-    double minDistance = minTrueDistance.distance < 0 ? minNegativePerpendicularDistance : minPositivePerpendicularDistance;
-    if (nearEdge) {
-        SignedDistance distance = minTrueDistance;
+double PerpendicularDistanceSelectorBase::nearEdgeDistance(const Point2 &p) const {
+    SignedDistance distance = minTrueDistance;
+    if (nearEdge)
         nearEdge->distanceToPerpendicularDistance(distance, p, nearEdgeParam);
-        if (fabs(distance.distance) < fabs(minDistance))
-            minDistance = distance.distance;
-    }
-    return minDistance;
+    return distance.distance;
+}
+
+double PerpendicularDistanceSelectorBase::selectDistance(double edgeDistance) const {
+    double minDistance = minTrueDistance.distance < 0 ? minNegativePerpendicularDistance : minPositivePerpendicularDistance;
+    return nearEdge && fabs(edgeDistance) < fabs(minDistance) ? edgeDistance : minDistance;
+}
+
+double PerpendicularDistanceSelectorBase::computeDistance(const Point2 &p) const {
+    return selectDistance(nearEdgeDistance(p));
 }
 
 SignedDistance PerpendicularDistanceSelectorBase::trueDistance() const {
@@ -134,23 +152,21 @@ void PerpendicularDistanceSelector::addEdge(EdgeCache &cache, const EdgeSegment 
         cache.point = p;
         cache.absDistance = fabs(distance.distance);
 
-        Vector2 ap = p-edge->point(0);
-        Vector2 bp = p-edge->point(1);
-        Vector2 aDir = edge->direction(0).normalize(true);
-        Vector2 bDir = edge->direction(1).normalize(true);
-        Vector2 prevDir = prevEdge->direction(1).normalize(true);
-        Vector2 nextDir = nextEdge->direction(0).normalize(true);
-        double add = dotProduct(ap, (prevDir+aDir).normalize(true));
-        double bdd = -dotProduct(bp, (bDir+nextDir).normalize(true));
+        if (!cache.initialized)
+            cache.init(prevEdge, edge, nextEdge);
+        Vector2 ap = p-cache.a;
+        Vector2 bp = p-cache.b;
+        double add = dotProduct(ap, cache.aBisector);
+        double bdd = -dotProduct(bp, cache.bBisector);
         if (add > 0) {
             double pd = distance.distance;
-            if (getPerpendicularDistance(pd, ap, -aDir))
+            if (getPerpendicularDistance(pd, ap, -cache.aDir))
                 addEdgePerpendicularDistance(pd = -pd);
             cache.aPerpendicularDistance = pd;
         }
         if (bdd > 0) {
             double pd = distance.distance;
-            if (getPerpendicularDistance(pd, bp, bDir))
+            if (getPerpendicularDistance(pd, bp, cache.bDir))
                 addEdgePerpendicularDistance(pd);
             cache.bPerpendicularDistance = pd;
         }
@@ -172,10 +188,11 @@ void MultiDistanceSelector::reset(const Point2 &p) {
 }
 
 void MultiDistanceSelector::addEdge(EdgeCache &cache, const EdgeSegment *prevEdge, const EdgeSegment *edge, const EdgeSegment *nextEdge) {
+    double delta = DISTANCE_DELTA_FACTOR*(p-cache.point).length();
     if (
-        (edge->color&RED && r.isEdgeRelevant(cache, edge, p)) ||
-        (edge->color&GREEN && g.isEdgeRelevant(cache, edge, p)) ||
-        (edge->color&BLUE && b.isEdgeRelevant(cache, edge, p))
+        (edge->color&RED && r.isEdgeRelevant(cache, delta)) ||
+        (edge->color&GREEN && g.isEdgeRelevant(cache, delta)) ||
+        (edge->color&BLUE && b.isEdgeRelevant(cache, delta))
     ) {
         double param;
         SignedDistance distance = edge->signedDistance(p, param);
@@ -188,17 +205,15 @@ void MultiDistanceSelector::addEdge(EdgeCache &cache, const EdgeSegment *prevEdg
         cache.point = p;
         cache.absDistance = fabs(distance.distance);
 
-        Vector2 ap = p-edge->point(0);
-        Vector2 bp = p-edge->point(1);
-        Vector2 aDir = edge->direction(0).normalize(true);
-        Vector2 bDir = edge->direction(1).normalize(true);
-        Vector2 prevDir = prevEdge->direction(1).normalize(true);
-        Vector2 nextDir = nextEdge->direction(0).normalize(true);
-        double add = dotProduct(ap, (prevDir+aDir).normalize(true));
-        double bdd = -dotProduct(bp, (bDir+nextDir).normalize(true));
+        if (!cache.initialized)
+            cache.init(prevEdge, edge, nextEdge);
+        Vector2 ap = p-cache.a;
+        Vector2 bp = p-cache.b;
+        double add = dotProduct(ap, cache.aBisector);
+        double bdd = -dotProduct(bp, cache.bBisector);
         if (add > 0) {
             double pd = distance.distance;
-            if (PerpendicularDistanceSelectorBase::getPerpendicularDistance(pd, ap, -aDir)) {
+            if (PerpendicularDistanceSelectorBase::getPerpendicularDistance(pd, ap, -cache.aDir)) {
                 pd = -pd;
                 if (edge->color&RED)
                     r.addEdgePerpendicularDistance(pd);
@@ -211,7 +226,7 @@ void MultiDistanceSelector::addEdge(EdgeCache &cache, const EdgeSegment *prevEdg
         }
         if (bdd > 0) {
             double pd = distance.distance;
-            if (PerpendicularDistanceSelectorBase::getPerpendicularDistance(pd, bp, bDir)) {
+            if (PerpendicularDistanceSelectorBase::getPerpendicularDistance(pd, bp, cache.bDir)) {
                 if (edge->color&RED)
                     r.addEdgePerpendicularDistance(pd);
                 if (edge->color&GREEN)
@@ -233,10 +248,15 @@ void MultiDistanceSelector::merge(const MultiDistanceSelector &other) {
 }
 
 MultiDistanceSelector::DistanceType MultiDistanceSelector::distance() const {
+    // A colored edge is usually nearest in two channels. Only its projection
+    // is shared, the competing perpendicular distances remain channel-specific.
+    double rd = r.nearEdgeDistance(p);
+    double gd = g.nearEdge == r.nearEdge ? rd : g.nearEdgeDistance(p);
+    double bd = b.nearEdge == r.nearEdge ? rd : b.nearEdge == g.nearEdge ? gd : b.nearEdgeDistance(p);
     MultiDistance multiDistance;
-    multiDistance.r = r.computeDistance(p);
-    multiDistance.g = g.computeDistance(p);
-    multiDistance.b = b.computeDistance(p);
+    multiDistance.r = r.selectDistance(rd);
+    multiDistance.g = g.selectDistance(gd);
+    multiDistance.b = b.selectDistance(bd);
     return multiDistance;
 }
 

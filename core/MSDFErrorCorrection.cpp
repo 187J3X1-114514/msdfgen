@@ -393,6 +393,9 @@ void MSDFErrorCorrection::findErrors(const BitmapConstSection<float, N> &sdf) {
     double vSpan = minDeviationRatio*transformation.unprojectVector(Vector2(0, transformation.distanceMapping(DistanceMapping::Delta(1)))).length();
     double dSpan = minDeviationRatio*transformation.unprojectVector(Vector2(transformation.distanceMapping(DistanceMapping::Delta(1)))).length();
     // Inspect all texels.
+#ifdef MSDFGEN_USE_OPENMP
+    #pragma omp parallel for
+#endif
     for (int y = 0; y < sdf.height; ++y) {
         for (int x = 0; x < sdf.width; ++x) {
             const float *c = sdf(x, y);

@@ -43,6 +43,7 @@ private:
     struct ContourInfo {
         const Contour *contour;
         int winding;
+        mutable DistanceType distance;
         mutable double scanlineY;
         mutable std::vector<Scanline::Intersection> intersections;
 

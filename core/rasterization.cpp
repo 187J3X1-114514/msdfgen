@@ -38,19 +38,21 @@ static void distanceSignCorrectionInner(BitmapSection<float, N> sdf, const Shape
         return;
     sdf.reorient(shape.getYAxisOrientation());
     float doubleSdfZeroValue = sdfZeroValue+sdfZeroValue;
-    Scanline scanline;
-    bool ambiguous = false;
-    std::vector<signed char> matchMap;
-    matchMap.resize(w*h);
-    signed char *match = &matchMap[0];
+    int ambiguous = 0;
+    std::vector<signed char> matchMap(w*h);
+#ifdef MSDFGEN_USE_OPENMP
+    #pragma omp parallel for reduction(|:ambiguous)
+#endif
     for (int y = 0; y < h; ++y) {
+        Scanline scanline;
+        signed char *match = &matchMap[w*y];
         shape.scanline(scanline, projection.unprojectY(y+.5));
         for (int x = 0; x < w; ++x) {
             bool fill = scanline.filled(projection.unprojectX(x+.5), fillRule) != inverted;
             float *msd = sdf(x, y);
             float sd = median(msd[0], msd[1], msd[2]);
             if (sd == sdfZeroValue)
-                ambiguous = true;
+                ambiguous = 1;
             else if ((sd > sdfZeroValue) != fill) {
                 msd[0] = doubleSdfZeroValue-msd[0];
                 msd[1] = doubleSdfZeroValue-msd[1];
@@ -65,7 +67,7 @@ static void distanceSignCorrectionInner(BitmapSection<float, N> sdf, const Shape
     }
     // This step is necessary to avoid artifacts when whole shape is inverted
     if (ambiguous) {
-        match = &matchMap[0];
+        signed char *match = &matchMap[0];
         for (int y = 0; y < h; ++y) {
             for (int x = 0; x < w; ++x) {
                 if (!*match) {
