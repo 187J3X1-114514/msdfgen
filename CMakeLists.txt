@@ -4,6 +4,7 @@ include(cmake/version.cmake)
 
 option(MSDFGEN_CORE_ONLY "Only build the core library with no dependencies" OFF)
 option(MSDFGEN_BUILD_STANDALONE "Build the msdfgen standalone executable" ON)
+option(MSDFGEN_BUILD_TESTS "Build the msdfgen regression tests" OFF)
 option(MSDFGEN_USE_VCPKG "Use vcpkg package manager to link project dependencies" ON)
 option(MSDFGEN_USE_OPENMP "Build with OpenMP support for multithreaded code" OFF)
 option(MSDFGEN_USE_CPP11 "Build with C++11 enabled" ON)
@@ -132,6 +133,14 @@ if(BUILD_SHARED_LIBS AND WIN32)
     target_compile_definitions(msdfgen-core INTERFACE "MSDFGEN_PUBLIC=__declspec(dllimport)")
 else()
     target_compile_definitions(msdfgen-core PUBLIC MSDFGEN_PUBLIC=)
+endif()
+
+if(MSDFGEN_BUILD_TESTS)
+    enable_testing()
+    add_executable(msdfgen-test-overlap tests/overlapping-contours.cpp)
+    target_link_libraries(msdfgen-test-overlap PRIVATE msdfgen::msdfgen-core)
+    set_property(TARGET msdfgen-test-overlap PROPERTY MSVC_RUNTIME_LIBRARY "${MSDFGEN_MSVC_RUNTIME}")
+    add_test(NAME msdfgen.overlapping-contours COMMAND msdfgen-test-overlap)
 endif()
 
 # Extensions library

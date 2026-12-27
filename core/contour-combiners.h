@@ -32,14 +32,24 @@ public:
     typedef EdgeSelector EdgeSelectorType;
     typedef typename EdgeSelector::DistanceType DistanceType;
 
+    /// The source contours must outlive the combiner.
     explicit OverlappingContourCombiner(const Shape &shape);
     void reset(const Point2 &p);
     EdgeSelector &edgeSelector(int i);
     DistanceType distance() const;
 
 private:
+    struct ContourInfo {
+        const Contour *contour;
+        int winding;
+        mutable double scanlineY;
+        mutable std::vector<Scanline::Intersection> intersections;
+
+        bool contains(const Point2 &p) const;
+    };
+
     Point2 p;
-    std::vector<int> windings;
+    std::vector<ContourInfo> contours;
     std::vector<EdgeSelector> edgeSelectors;
 
 };

@@ -54,6 +54,18 @@ void Contour::boundMiters(double &xMin, double &yMin, double &xMax, double &yMax
     }
 }
 
+void Contour::scanlineIntersections(std::vector<Scanline::Intersection> &intersections, double y) const {
+    double x[3];
+    int dy[3];
+    for (std::vector<EdgeHolder>::const_iterator edge = edges.begin(); edge != edges.end(); ++edge) {
+        int n = (*edge)->scanlineIntersections(x, dy, y);
+        for (int i = 0; i < n; ++i) {
+            Scanline::Intersection intersection = { x[i], dy[i] };
+            intersections.push_back(intersection);
+        }
+    }
+}
+
 int Contour::winding() const {
     if (edges.empty())
         return 0;

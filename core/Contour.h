@@ -3,6 +3,7 @@
 
 #include <vector>
 #include "EdgeHolder.h"
+#include "Scanline.h"
 
 namespace msdfgen {
 
@@ -24,6 +25,8 @@ public:
     void bound(double &xMin, double &yMin, double &xMax, double &yMax) const;
     /// Adjusts the bounding box to fit the contour border's mitered corners.
     void boundMiters(double &xMin, double &yMin, double &xMax, double &yMax, double border, double miterLimit, int polarity) const;
+    /// Appends the contour's intersections with a horizontal scanline.
+    void scanlineIntersections(std::vector<Scanline::Intersection> &intersections, double y) const;
     /// Computes the winding of the contour. Returns 1 if positive, -1 if negative.
     int winding() const;
     /// Reverses the sequence of edges on the contour.

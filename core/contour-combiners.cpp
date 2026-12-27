@@ -55,10 +55,30 @@ template class SimpleContourCombiner<MultiDistanceSelector>;
 template class SimpleContourCombiner<MultiAndTrueDistanceSelector>;
 
 template <class EdgeSelector>
+bool OverlappingContourCombiner<EdgeSelector>::ContourInfo::contains(const Point2 &p) const {
+    // A local edge normal can point the wrong way near a self-intersection.
+    // Check actual containment before letting this contour hide a nearer edge.
+    // Distance field generation visits a whole row at a time.
+    if (scanlineY != p.y) {
+        intersections.clear();
+        contour->scanlineIntersections(intersections, p.y);
+        scanlineY = p.y;
+    }
+    int sum = 0;
+    for (std::vector<Scanline::Intersection>::const_iterator it = intersections.begin(); it != intersections.end(); ++it)
+        if (it->x <= p.x)
+            sum += it->direction;
+    return sum != 0;
+}
+
+template <class EdgeSelector>
 OverlappingContourCombiner<EdgeSelector>::OverlappingContourCombiner(const Shape &shape) {
-    windings.reserve(shape.contours.size());
-    for (std::vector<Contour>::const_iterator contour = shape.contours.begin(); contour != shape.contours.end(); ++contour)
-        windings.push_back(contour->winding());
+    contours.resize(shape.contours.size());
+    for (std::size_t i = 0; i < contours.size(); ++i) {
+        contours[i].contour = &shape.contours[i];
+        contours[i].winding = shape.contours[i].winding();
+        contours[i].scanlineY = -DBL_MAX;
+    }
     edgeSelectors.resize(shape.contours.size());
 }
 
@@ -77,6 +97,8 @@ EdgeSelector &OverlappingContourCombiner<EdgeSelector>::edgeSelector(int i) {
 template <class EdgeSelector>
 typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingContourCombiner<EdgeSelector>::distance() const {
     int contourCount = (int) edgeSelectors.size();
+    if (contourCount == 1)
+        return edgeSelectors[0].distance();
     EdgeSelector shapeEdgeSelector;
     EdgeSelector innerEdgeSelector;
     EdgeSelector outerEdgeSelector;
@@ -84,11 +106,13 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
     innerEdgeSelector.reset(p);
     outerEdgeSelector.reset(p);
     for (int i = 0; i < contourCount; ++i) {
-        DistanceType edgeDistance = edgeSelectors[i].distance();
         shapeEdgeSelector.merge(edgeSelectors[i]);
-        if (windings[i] > 0 && resolveDistance(edgeDistance) >= 0)
+        double d = resolveDistance(edgeSelectors[i].distance());
+        const ContourInfo &info = contours[i];
+        // A point exactly on an edge need not be inside its half-open scanline.
+        if (info.winding > 0 && d >= 0 && (!d || info.contains(p)))
             innerEdgeSelector.merge(edgeSelectors[i]);
-        if (windings[i] < 0 && resolveDistance(edgeDistance) <= 0)
+        if (info.winding < 0 && d <= 0 && (!d || info.contains(p)))
             outerEdgeSelector.merge(edgeSelectors[i]);
     }
 
@@ -105,25 +129,27 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
         distance = innerDistance;
         winding = 1;
         for (int i = 0; i < contourCount; ++i)
-            if (windings[i] > 0) {
+            if (contours[i].winding > 0) {
                 DistanceType contourDistance = edgeSelectors[i].distance();
-                if (fabs(resolveDistance(contourDistance)) < fabs(outerScalarDistance) && resolveDistance(contourDistance) > resolveDistance(distance))
+                double d = resolveDistance(contourDistance);
+                if (fabs(d) < fabs(outerScalarDistance) && d > resolveDistance(distance) && contours[i].contains(p))
                     distance = contourDistance;
             }
     } else if (outerScalarDistance <= 0 && fabs(outerScalarDistance) < fabs(innerScalarDistance)) {
         distance = outerDistance;
         winding = -1;
         for (int i = 0; i < contourCount; ++i)
-            if (windings[i] < 0) {
+            if (contours[i].winding < 0) {
                 DistanceType contourDistance = edgeSelectors[i].distance();
-                if (fabs(resolveDistance(contourDistance)) < fabs(innerScalarDistance) && resolveDistance(contourDistance) < resolveDistance(distance))
+                double d = resolveDistance(contourDistance);
+                if (fabs(d) < fabs(innerScalarDistance) && d < resolveDistance(distance) && contours[i].contains(p))
                     distance = contourDistance;
             }
     } else
         return shapeDistance;
 
     for (int i = 0; i < contourCount; ++i)
-        if (windings[i] != winding) {
+        if (contours[i].winding != winding) {
             DistanceType contourDistance = edgeSelectors[i].distance();
             if (resolveDistance(contourDistance)*resolveDistance(distance) >= 0 && fabs(resolveDistance(contourDistance)) < fabs(resolveDistance(distance)))
                 distance = contourDistance;

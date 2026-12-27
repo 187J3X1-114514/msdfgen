@@ -140,17 +140,8 @@ Shape::Bounds Shape::getBounds(double border, double miterLimit, int polarity) c
 
 void Shape::scanline(Scanline &line, double y) const {
     std::vector<Scanline::Intersection> intersections;
-    double x[3];
-    int dy[3];
-    for (std::vector<Contour>::const_iterator contour = contours.begin(); contour != contours.end(); ++contour) {
-        for (std::vector<EdgeHolder>::const_iterator edge = contour->edges.begin(); edge != contour->edges.end(); ++edge) {
-            int n = (*edge)->scanlineIntersections(x, dy, y);
-            for (int i = 0; i < n; ++i) {
-                Scanline::Intersection intersection = { x[i], dy[i] };
-                intersections.push_back(intersection);
-            }
-        }
-    }
+    for (std::vector<Contour>::const_iterator contour = contours.begin(); contour != contours.end(); ++contour)
+        contour->scanlineIntersections(intersections, y);
 #ifdef MSDFGEN_USE_CPP11
     line.setIntersections((std::vector<Scanline::Intersection> &&) intersections);
 #else
