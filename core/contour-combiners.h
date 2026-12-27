@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <utility>
 #include "Shape.h"
 #include "edge-selectors.h"
 
@@ -46,11 +47,15 @@ private:
         mutable std::vector<Scanline::Intersection> intersections;
 
         bool contains(const Point2 &p) const;
+        bool contributes(const Point2 &p, double distance) const;
     };
 
     Point2 p;
     std::vector<ContourInfo> contours;
     std::vector<EdgeSelector> edgeSelectors;
+    mutable std::vector<std::pair<double, int> > crossingDistances;
+
+    DistanceType distanceToZeroWinding(int winding) const;
 
 };
 

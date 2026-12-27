@@ -1,7 +1,9 @@
 
 #include "contour-combiners.h"
 
+#include <algorithm>
 #include <cfloat>
+#include <cstdlib>
 #include "arithmetics.hpp"
 
 namespace msdfgen {
@@ -72,13 +74,24 @@ bool OverlappingContourCombiner<EdgeSelector>::ContourInfo::contains(const Point
 }
 
 template <class EdgeSelector>
+bool OverlappingContourCombiner<EdgeSelector>::ContourInfo::contributes(const Point2 &p, double distance) const {
+    // A point exactly on an edge need not be inside its half-open scanline.
+    return winding && (!distance || (winding*distance > 0 && contains(p)));
+}
+
+template <class EdgeSelector>
 OverlappingContourCombiner<EdgeSelector>::OverlappingContourCombiner(const Shape &shape) {
     contours.resize(shape.contours.size());
+    bool positive = false, negative = false;
     for (std::size_t i = 0; i < contours.size(); ++i) {
         contours[i].contour = &shape.contours[i];
         contours[i].winding = shape.contours[i].winding();
         contours[i].scanlineY = -DBL_MAX;
+        positive |= contours[i].winding > 0;
+        negative |= contours[i].winding < 0;
     }
+    if (positive && negative)
+        crossingDistances.resize(contours.size());
     edgeSelectors.resize(shape.contours.size());
 }
 
@@ -95,6 +108,23 @@ EdgeSelector &OverlappingContourCombiner<EdgeSelector>::edgeSelector(int i) {
 }
 
 template <class EdgeSelector>
+typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingContourCombiner<EdgeSelector>::distanceToZeroWinding(int winding) const {
+    const int direction = sign(winding);
+    int count = 0;
+    for (int index = 0; index < (int) contours.size(); ++index) {
+        const ContourInfo &info = contours[index];
+        double distance = resolveDistance(edgeSelectors[index].distance());
+        bool leavingStroke = info.winding == direction && info.contributes(p, distance);
+        bool enteringCounter = info.winding == -direction && direction*distance > 0 && !info.contains(p);
+        if (leavingStroke || enteringCounter)
+            crossingDistances[count++] = std::make_pair(fabs(distance), index);
+    }
+    const int rank = std::abs(winding)-1;
+    std::nth_element(crossingDistances.begin(), crossingDistances.begin()+rank, crossingDistances.begin()+count);
+    return edgeSelectors[crossingDistances[rank].second].distance();
+}
+
+template <class EdgeSelector>
 typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingContourCombiner<EdgeSelector>::distance() const {
     int contourCount = (int) edgeSelectors.size();
     if (contourCount == 1)
@@ -105,18 +135,27 @@ typename OverlappingContourCombiner<EdgeSelector>::DistanceType OverlappingConto
     shapeEdgeSelector.reset(p);
     innerEdgeSelector.reset(p);
     outerEdgeSelector.reset(p);
+    int innerCount = 0, outerCount = 0;
     for (int i = 0; i < contourCount; ++i) {
         shapeEdgeSelector.merge(edgeSelectors[i]);
         double d = resolveDistance(edgeSelectors[i].distance());
         const ContourInfo &info = contours[i];
-        // A point exactly on an edge need not be inside its half-open scanline.
-        if (info.winding > 0 && d >= 0 && (!d || info.contains(p)))
+        if (!info.contributes(p, d))
+            continue;
+        if (info.winding > 0) {
             innerEdgeSelector.merge(edgeSelectors[i]);
-        if (info.winding < 0 && d <= 0 && (!d || info.contains(p)))
+            ++innerCount;
+        } else {
             outerEdgeSelector.merge(edgeSelectors[i]);
+            ++outerCount;
+        }
     }
 
     DistanceType shapeDistance = shapeEdgeSelector.distance();
+    if (!crossingDistances.empty() && innerCount != outerCount && (innerCount > 1 || outerCount > 1)) {
+        DistanceType boundary = distanceToZeroWinding(innerCount-outerCount);
+        return resolveDistance(boundary) == resolveDistance(shapeDistance) ? shapeDistance : boundary;
+    }
     DistanceType innerDistance = innerEdgeSelector.distance();
     DistanceType outerDistance = outerEdgeSelector.distance();
     double innerScalarDistance = resolveDistance(innerDistance);

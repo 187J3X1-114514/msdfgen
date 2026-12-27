@@ -68,5 +68,22 @@ int main() {
     edgeColoringSimple(hole, 3.);
     passed &= check(hole, Point2(1.875, 4), -.125);
     passed &= check(hole, Point2(2.125, 4), .125);
+
+    rectangle(hole, 3, 1, 5, 7);
+    edgeColoringSimple(hole, 3.);
+    for (int winding = -1; winding <= 1; winding += 2) {
+        passed &= check(hole, Point2(3.5, 1.875), winding*.5);
+        passed &= check(hole, Point2(3.5, 2), winding*.5);
+        passed &= check(hole, Point2(3.5, 2.125), winding*.5);
+        passed &= check(hole, Point2(2.875, 4), -winding*.125);
+        passed &= check(hole, Point2(3, 4), 0);
+        passed &= check(hole, Point2(3.125, 4), winding*.125);
+        for (std::size_t index = 0; index < hole.contours.size(); ++index)
+            hole.contours[index].reverse();
+    }
+    rectangle(hole, 3.25, 1, 4, 7);
+    edgeColoringSimple(hole, 3.);
+    passed &= check(hole, Point2(3.5, 1.875), -.5);
+    passed &= check(hole, Point2(3.5, 2.125), -.5);
     return passed ? 0 : 1;
 }
